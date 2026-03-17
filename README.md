@@ -45,3 +45,4 @@
 
 - 주문 생성 이벤트 수신 후 재고 차감 성공 시 `inventory.deducted`를 발행합니다.
 - 재고가 부족하거나 상품 재고가 없으면 `inventory.insufficient`를 발행합니다.
+
