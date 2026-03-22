@@ -8,7 +8,7 @@ import com.toy.inventory.infrastructure.kafka.event.InventoryDeductedEvent;
 import com.toy.inventory.infrastructure.kafka.event.InventoryInsufficientEvent;
 import com.toy.inventory.infrastructure.kafka.event.OrderCancelledEvent;
 import com.toy.inventory.infrastructure.kafka.event.OrderCreatedEvent;
-import com.toy.inventory.infrastructure.kafka.producer.InventoryEventProducer;
+import com.toy.inventory.infrastructure.outbox.OutboxEventSaver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -22,7 +22,7 @@ import java.time.LocalDateTime;
 public class InventoryService {
 
     private final InventoryRepository inventoryRepository;
-    private final InventoryEventProducer eventProducer;
+    private final OutboxEventSaver outboxEventSaver;
 
     @Transactional
     public Inventory register(String productId, int initialStock) {
@@ -55,32 +55,35 @@ public class InventoryService {
                             try {
                                 Inventory deducted = inventory.deduct(event.quantity());
                                 inventoryRepository.save(deducted);
-                                eventProducer.publishDeducted(new InventoryDeductedEvent(
-                                        event.orderId(),
-                                        event.productId(),
-                                        event.quantity(),
-                                        LocalDateTime.now()
-                                ));
+                                outboxEventSaver.save("inventory.deducted", event.orderId(),
+                                        new InventoryDeductedEvent(
+                                                event.orderId(),
+                                                event.productId(),
+                                                event.quantity(),
+                                                LocalDateTime.now()
+                                        ));
                                 log.info("Stock deducted successfully. orderId={}", event.orderId());
                             } catch (InsufficientStockException e) {
-                                eventProducer.publishInsufficient(new InventoryInsufficientEvent(
-                                        event.orderId(),
-                                        event.productId(),
-                                        event.quantity(),
-                                        e.getAvailableStock(),
-                                        LocalDateTime.now()
-                                ));
+                                outboxEventSaver.save("inventory.insufficient", event.orderId(),
+                                        new InventoryInsufficientEvent(
+                                                event.orderId(),
+                                                event.productId(),
+                                                event.quantity(),
+                                                e.getAvailableStock(),
+                                                LocalDateTime.now()
+                                        ));
                                 log.warn("Insufficient stock. orderId={}, available={}", event.orderId(), e.getAvailableStock());
                             }
                         },
                         () -> {
-                            eventProducer.publishInsufficient(new InventoryInsufficientEvent(
-                                    event.orderId(),
-                                    event.productId(),
-                                    event.quantity(),
-                                    0,
-                                    LocalDateTime.now()
-                            ));
+                            outboxEventSaver.save("inventory.insufficient", event.orderId(),
+                                    new InventoryInsufficientEvent(
+                                            event.orderId(),
+                                            event.productId(),
+                                            event.quantity(),
+                                            0,
+                                            LocalDateTime.now()
+                                    ));
                             log.warn("Inventory not found for product: {}", event.productId());
                         }
                 );
